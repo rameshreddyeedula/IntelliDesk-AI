@@ -1,16 +1,25 @@
+
 import json
-import ollama
+import os
+
+from google import genai
+from google.genai import types
 
 
 def analyze_task(task: str):
+    api_key = os.getenv("GEMINI_API_KEY")
+
+    if not api_key:
+        raise ValueError("GEMINI_API_KEY is not configured on the server")
+
+    client = genai.Client(api_key=api_key)
+
     prompt = f"""
 Analyze this employee task:
 
 {task}
 
-Return ONLY valid JSON.
-
-Use exactly this structure:
+Return ONLY valid JSON using exactly this structure:
 
 {{
   "priority": "High",
@@ -26,66 +35,42 @@ Use exactly this structure:
 }}
 
 Rules:
-- priority must be High, Medium, or Low
-- complexity must be Easy, Medium, or Hard
-- give exactly 4 steps
-- estimatedTime should be realistic
-- advice should be short
-- return JSON only
-- do not use markdown
-- do not add explanation outside JSON
+- priority: High, Medium, or Low
+- complexity: Easy, Medium, or Hard
+- exactly 4 steps
+- realistic estimatedTime
+- short advice
+- JSON only, no Markdown
 """
 
-    try:
-        response = ollama.chat(
-            model="gemma3:1b",
-            messages=[
-                {
-                    "role": "user",
-                    "content": prompt,
-                }
-            ],
-            format="json",
-        )
+    response = client.models.generate_content(
+        model="gemini-2.5-flash",
+        contents=prompt,
+        config=types.GenerateContentConfig(
+            response_mime_type="application/json"
+        ),
+    )
 
-        content = response["message"]["content"].strip()
+    content = response.text
 
-        print("OLLAMA RAW RESPONSE:")
-        print(content)
+    if not content:
+        raise ValueError("Gemini returned an empty response")
 
-        if not content:
-            raise ValueError("Ollama returned an empty response")
+    result = json.loads(content)
 
-        result = json.loads(content)
+    required_fields = [
+        "priority",
+        "estimatedTime",
+        "complexity",
+        "steps",
+        "advice",
+    ]
 
-        if not isinstance(result, dict):
-            raise ValueError("AI response is not a JSON object")
+    for field in required_fields:
+        if field not in result:
+            raise ValueError(f"Missing AI response field: {field}")
 
-        required_fields = [
-            "priority",
-            "estimatedTime",
-            "complexity",
-            "steps",
-            "advice",
-        ]
+    if not isinstance(result["steps"], list) or len(result["steps"]) != 4:
+        raise ValueError("AI must return exactly four steps")
 
-        for field in required_fields:
-            if field not in result:
-                raise ValueError(
-                    f"AI response missing field: {field}"
-                )
-
-        if not isinstance(result["steps"], list):
-            raise ValueError("AI steps must be a list")
-
-        return result
-
-    except json.JSONDecodeError as error:
-        print("JSON ERROR:", error)
-        raise ValueError(
-            f"AI returned invalid JSON: {content}"
-        )
-
-    except Exception as error:
-        print("OLLAMA ERROR:", error)
-        raise
+    return result
