@@ -54,7 +54,13 @@ def prioritize_tasks_route(request: PrioritizeTasksRequest):
                 detail="There are no pending tasks to prioritize"
             )
 
-        return prioritize_tasks(pending_tasks)
+        result = prioritize_tasks(pending_tasks)
+        titles = {task["id"]: task["title"] for task in pending_tasks}
+
+        for item in result["ranked_tasks"]:
+            item["title"] = titles[item["task_id"]]
+
+        return result
 
     except HTTPException:
         raise
